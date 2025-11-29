@@ -13,6 +13,7 @@ import { TaskDetailsPanel } from '../components/task/TaskDetailsPanel';
 import { WipLimitIndicator } from '../components/board/WipLimitIndicator';
 import { SwimlaneView } from '../components/board/SwimlaneView';
 import { SprintPanel } from '../components/sprint/SprintPanel';
+import { FilterModal, type FilterState } from '../components/modals/FilterModal';
 
 interface FilterChip {
     id: string;
@@ -23,7 +24,7 @@ interface FilterChip {
 
 
 export const ProjectBoard = () => {
-    const { data, moveTask, addTask, deleteTask } = useData();
+    const { data, moveTask, addTask, deleteTask, updateTask } = useData();
     const [showTaskModal, setShowTaskModal] = useState(false);
     const [selectedColumn, setSelectedColumn] = useState<string>('');
     const [taskForm, setTaskForm] = useState({ content: '', priority: 'medium' as 'low' | 'medium' | 'high', assignee: '', dueDate: '', description: '' });
@@ -36,6 +37,16 @@ export const ProjectBoard = () => {
     // Phase 7B: Swimlane grouping
     const [swimlaneGroupBy, setSwimlaneGroupBy] = useState<'none' | 'assignee' | 'priority' | 'label'>('none');
     const [currentView, setCurrentView] = useState<'board' | 'list' | 'table' | 'sprint'>('board');
+
+    // Filter Modal State
+    const [showFilterModal, setShowFilterModal] = useState(false);
+    const [activeFilters, setActiveFilters] = useState<FilterState>({
+        priority: [],
+        assignee: [],
+        labels: [],
+        status: [],
+        dueDate: '',
+    });
 
     // Task Details Panel
     const [selectedTask, setSelectedTask] = useState<Task | null>(null);
@@ -67,7 +78,14 @@ export const ProjectBoard = () => {
 
     const handleSubmit = () => {
         if (taskForm.content.trim()) {
-            addTask(selectedColumn, taskForm);
+            if (editingTask) {
+                updateTask(editingTask.id, taskForm);
+            } else {
+                addTask(selectedColumn, {
+                    ...taskForm,
+                    tags: []
+                });
+            }
             setShowTaskModal(false);
             setTaskForm({ content: '', priority: 'medium', assignee: '', dueDate: '', description: '' });
             setEditingTask(null);
@@ -100,8 +118,109 @@ export const ProjectBoard = () => {
         setFilters([...filters, newFilter]);
     };
 
+    const handleApplyFilters = (filters: FilterState) => {
+        setActiveFilters(filters);
+    };
+
+    const activeFilterCount =
+        activeFilters.priority.length +
+        activeFilters.assignee.length +
+        activeFilters.labels.length +
+        activeFilters.status.length +
+        (activeFilters.dueDate ? 1 : 0);
+
+    const handleDragEnd = (result: any) => {
+        const { destination, source, draggableId } = result;
+
+        if (!destination) return;
+        if (destination.droppableId === source.droppableId && destination.index === source.index) return;
+
+        // Parse IDs (format: "laneId::columnId" or just "columnId")
+        const sourceParts = source.droppableId.split('::');
+        const destParts = destination.droppableId.split('::');
+
+        const sourceColumnId = sourceParts.length > 1 ? sourceParts[1] : sourceParts[0];
+        const destColumnId = destParts.length > 1 ? destParts[1] : destParts[0];
+
+        // 1. Handle Column Change (Status)
+        if (sourceColumnId !== destColumnId || source.index !== destination.index) {
+            moveTask({
+                ...result,
+                source: { ...source, droppableId: sourceColumnId },
+                destination: { ...destination, droppableId: destColumnId }
+            });
+        }
+
+        // 2. Handle Swimlane Change (Property Update)
+        if (swimlaneGroupBy !== 'none' && sourceParts.length > 1 && destParts.length > 1) {
+            const sourceLaneId = sourceParts[0];
+            const destLaneId = destParts[0];
+
+            if (sourceLaneId !== destLaneId) {
+                const updates: any = {};
+
+                if (swimlaneGroupBy === 'assignee') {
+                    updates.assignee = destLaneId === 'Unassigned' ? '' : destLaneId;
+                } else if (swimlaneGroupBy === 'priority') {
+                    updates.priority = destLaneId;
+                } else if (swimlaneGroupBy === 'label') {
+                    // Complex logic for labels (add new, remove old?), for now let's just add the new label
+                    // Or maybe we shouldn't allow dragging between label lanes easily as tasks can have multiple labels
+                    // For simplicity, let's skip label updates on drag for now or just add the target label
+                    if (destLaneId !== 'No Labels') {
+                        // We would need to fetch the task to know its current tags, 
+                        // but we can't easily access it here without looking it up.
+                        // Let's assume we can just add the tag.
+                        // Actually, let's skip label updates for now to avoid complexity/bugs
+                    }
+                }
+
+                if (Object.keys(updates).length > 0) {
+                    // We need to call updateTask. 
+                    // Since moveTask is async/state-based, we should probably wait or just fire and forget.
+                    // But we don't have updateTask exposed from useData directly in the component props?
+                    // We do, we extracted it from useData()
+                    // Wait, we didn't extract updateTask in ProjectBoard. Let's add it.
+                    // For now, I'll assume I will add it.
+                    updateTask(draggableId, updates);
+                }
+            }
+        }
+    };
+
     // Get all tasks as a flat array for table/list views
     const allTasks = Object.values(data.tasks);
+
+    // Filter tasks based on active filters
+    const filteredTasks = allTasks.filter(task => {
+        // Filter by Priority
+        if (activeFilters.priority.length > 0 && !activeFilters.priority.map(p => p.toLowerCase()).includes(task.priority.toLowerCase())) {
+            return false;
+        }
+
+        // Filter by Assignee
+        if (activeFilters.assignee.length > 0 && (!task.assignee || !activeFilters.assignee.includes(task.assignee))) {
+            return false;
+        }
+
+        // Filter by Status (Column)
+        if (activeFilters.status.length > 0) {
+            const column = data.columns[task.status];
+            if (!column || !activeFilters.status.includes(column.title)) {
+                return false;
+            }
+        }
+
+        // Filter by Due Date
+        if (activeFilters.dueDate) {
+            if (!task.dueDate) return false;
+            const taskDate = new Date(task.dueDate);
+            const filterDate = new Date(activeFilters.dueDate);
+            if (taskDate > filterDate) return false;
+        }
+
+        return true;
+    });
 
     return (
         <div className="h-full flex flex-col bg-white">
@@ -121,17 +240,19 @@ export const ProjectBoard = () => {
                 onGroupByChange={setGroupBy}
                 swimlaneGroupBy={swimlaneGroupBy}
                 onSwimlaneGroupByChange={setSwimlaneGroupBy}
+                onFilterClick={() => setShowFilterModal(true)}
+                activeFilterCount={activeFilterCount}
             />
 
             {/* Views */}
             {currentView === 'sprint' ? (
                 <SprintPanel onTaskClick={handleTaskClick} />
             ) : currentView === 'table' ? (
-                <TableView tasks={allTasks.filter(task => !task.parentId)} />
+                <TableView tasks={filteredTasks.filter(task => !task.parentId)} />
             ) : currentView === 'list' ? (
                 <div className="flex-1 overflow-auto p-6">
                     <div className="max-w-4xl mx-auto space-y-3">
-                        {allTasks.map((task, index) => (
+                        {filteredTasks.map((task, index) => (
                             <div
                                 key={task.id}
                                 onClick={() => handleTaskClick(task)}
@@ -184,34 +305,35 @@ export const ProjectBoard = () => {
                 </div>
             ) : (
                 <div className="flex-1 overflow-x-auto p-6">
-                    {allTasks.length === 0 ? (
+                    {filteredTasks.length === 0 ? (
                         <EmptyState
                             icon={<FolderKanban className="w-8 h-8" />}
-                            title="No tasks yet"
-                            description="Get started by creating your first task. Click the + button in any column to add a task."
+                            title="No tasks found"
+                            description={allTasks.length === 0 ? "Get started by creating your first task." : "Try adjusting your filters to see more tasks."}
                             action={{
-                                label: "Create First Task",
+                                label: "Create Task",
                                 onClick: () => handleAddTask(data.columnOrder[0])
                             }}
                         />
                     ) : swimlaneGroupBy !== 'none' ? (
                         // Swimlane View
                         <SwimlaneView
-                            data={data}
+                            data={{ ...data, tasks: filteredTasks.reduce((acc, task) => ({ ...acc, [task.id]: task }), {}) }}
                             groupBy={swimlaneGroupBy}
                             onTaskClick={handleTaskClick}
                             onAddTask={handleAddTask}
-                            onDragEnd={moveTask}
+                            onDragEnd={handleDragEnd}
                         />
                     ) : (
                         // Regular Column View
-                        <DragDropContext onDragEnd={moveTask}>
+                        <DragDropContext onDragEnd={handleDragEnd}>
                             <div className="flex gap-6 h-full min-w-max">
                                 {data.columnOrder.map((columnId) => {
                                     const column = data.columns[columnId];
+                                    // Filter tasks for this column based on the global filteredTasks
                                     const tasks = column.taskIds
                                         .map((taskId) => data.tasks[taskId])
-                                        .filter(task => task && !task.parentId); // Filter out sub-tasks
+                                        .filter(task => task && !task.parentId && filteredTasks.find(ft => ft.id === task.id));
 
                                     return (
                                         <div key={column.id} className="flex flex-col w-80 bg-white border border-gray-100 rounded-xl">
@@ -450,6 +572,15 @@ export const ProjectBoard = () => {
                     />
                 )
             }
+
+            {/* Filter Modal */}
+            <FilterModal
+                isOpen={showFilterModal}
+                onClose={() => setShowFilterModal(false)}
+                onApplyFilters={handleApplyFilters}
+                currentFilters={activeFilters}
+            />
         </div >
     );
 };
+

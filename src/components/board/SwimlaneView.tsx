@@ -192,7 +192,7 @@ export const SwimlaneView = ({ data, groupBy, onTaskClick, onAddTask, onDragEnd 
                                                     </div>
 
                                                     {/* Column Tasks */}
-                                                    <Droppable droppableId={`${lane.id} -${column.id} `}>
+                                                    <Droppable droppableId={`${lane.id}::${column.id}`}>
                                                         {(provided, snapshot) => (
                                                             <div
                                                                 ref={provided.innerRef}

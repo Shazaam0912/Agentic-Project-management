@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
 
 // Advanced Task Management Interfaces
 export interface TimeEntry {
@@ -200,6 +200,10 @@ export interface Message {
     content: string;
     timestamp: string;
     reactions: Record<string, number>;
+    read?: boolean;
+    relatedTaskId?: string;
+    relatedProjectId?: string;
+    type?: 'chat' | 'mention' | 'assignment' | 'comment';
 }
 
 export interface Channel {
@@ -225,9 +229,14 @@ export interface Notification {
     id: string;
     title: string;
     message: string;
-    type: 'mention' | 'assignment' | 'system';
+    type: 'mention' | 'assignment' | 'system' | 'chat' | 'comment';
     read: boolean;
     timestamp: string;
+    relatedMessageId?: string;
+    relatedTaskId?: string;
+    relatedProjectId?: string;
+    channelId?: string;
+    actionUrl?: string; // For navigation
 }
 
 // Document Types
@@ -245,14 +254,33 @@ export interface Folder {
     parentId?: string;
 }
 
+// Phase 2: Project Management
+export interface Project {
+    id: string;
+    name: string;
+    key: string;
+    description: string;
+    boardData: BoardData;
+    members: string[];
+    createdAt: string;
+    category?: string;
+    template?: string;
+}
+
 export type ActivePage = 'dashboard' | 'projects' | 'inbox' | 'chat' | 'documents' | 'calendar' | 'team' | 'settings';
 
 interface DataContextType {
+    // Project State
+    projects: Project[];
+    activeProjectId: string;
+    createProject: (project: Omit<Project, 'id' | 'createdAt' | 'boardData' | 'members'>) => void;
+    switchProject: (projectId: string) => void;
+
     data: BoardData;
     activePage: ActivePage;
     setActivePage: (page: ActivePage) => void;
     moveTask: (result: any) => void;
-    addTask: (columnId: string, task: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'createdBy' | 'subTasks' | 'blockedBy' | 'blocking' | 'loggedHours' | 'timeEntries' | 'comments' | 'activityLog' | 'attachments' | 'customFields' | 'tags' | 'relatedTasks' | 'completed' | 'archived' | 'status' | 'isRecurring'>) => void;
+    addTask: (columnId: string, task: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'createdBy' | 'subTasks' | 'blockedBy' | 'blocking' | 'loggedHours' | 'timeEntries' | 'comments' | 'activityLog' | 'attachments' | 'customFields' | 'relatedTasks' | 'completed' | 'archived' | 'status' | 'isRecurring'>) => void;
     updateTask: (taskId: string, updates: Partial<Task>) => void;
     deleteTask: (taskId: string) => void;
     addSubTask: (parentId: string, content: string) => void;
@@ -269,7 +297,8 @@ interface DataContextType {
     channels: Channel[];
     activeChannelId: string;
     setActiveChannelId: (id: string) => void;
-    addMessage: (channelId: string, content: string) => void;
+    addMessage: (channelId: string, content: string, metadata?: { relatedTaskId?: string; relatedProjectId?: string; type?: Message['type'] }) => void;
+    markMessageAsRead: (channelId: string, messageId: string) => void;
 
     // Calendar
     events: CalendarEvent[];
@@ -280,6 +309,7 @@ interface DataContextType {
     // Inbox
     notifications: Notification[];
     markAsRead: (notificationId: string) => void;
+    markAllAsRead: () => void;
 
     // Documents
     documents: Document[];
@@ -540,7 +570,73 @@ const mentionTeamMembers: TeamMember[] = [
 ];
 
 export const DataProvider = ({ children }: { children: ReactNode }) => {
-    const [data, setData] = useState<BoardData>(initialData);
+    // Initialize Projects (Migration from old boardData if needed)
+    const [projects, setProjects] = useState<Project[]>(() => {
+        const savedProjects = localStorage.getItem('projects');
+        if (savedProjects) return JSON.parse(savedProjects);
+
+        const savedBoard = localStorage.getItem('boardData');
+        const initialBoard = savedBoard ? JSON.parse(savedBoard) : initialData;
+
+        return [{
+            id: 'proj-1',
+            name: 'Website Redesign',
+            key: 'WEB',
+            description: 'Main website overhaul project',
+            boardData: initialBoard,
+            members: ['JD', 'AS', 'MK'],
+            createdAt: new Date().toISOString(),
+            category: 'software',
+            template: 'kanban'
+        }];
+    });
+
+    const [activeProjectId, setActiveProjectId] = useState<string>(() => {
+        return localStorage.getItem('activeProjectId') || projects[0]?.id || 'proj-1';
+    });
+
+    // Initialize data from active project
+    const [data, setData] = useState<BoardData>(() => {
+        const project = projects.find(p => p.id === activeProjectId) || projects[0];
+        return project.boardData;
+    });
+
+    // Sync data changes back to the active project in the projects list
+    useEffect(() => {
+        setProjects(prev => prev.map(p =>
+            p.id === activeProjectId ? { ...p, boardData: data } : p
+        ));
+    }, [data]);
+
+    // Persist projects and active ID
+    useEffect(() => {
+        localStorage.setItem('projects', JSON.stringify(projects));
+        localStorage.setItem('activeProjectId', activeProjectId);
+        // Also keep boardData synced for backward compatibility/safety
+        localStorage.setItem('boardData', JSON.stringify(data));
+    }, [projects, activeProjectId, data]);
+
+    const createProject = (projectData: Omit<Project, 'id' | 'createdAt' | 'boardData' | 'members'>) => {
+        const newProject: Project = {
+            ...projectData,
+            id: `proj-${Date.now()}`,
+            createdAt: new Date().toISOString(),
+            members: ['current-user'],
+            boardData: initialData // Start with fresh template
+        };
+        setProjects(prev => [...prev, newProject]);
+        switchProject(newProject.id);
+    };
+
+    const switchProject = (projectId: string) => {
+        const project = projects.find(p => p.id === projectId);
+        if (project) {
+            setActiveProjectId(projectId);
+            setData(project.boardData);
+            setActivePage('dashboard');
+        }
+    };
+
     const [activePage, setActivePage] = useState<ActivePage>('dashboard');
 
     const [channels, setChannels] = useState<Channel[]>(initialChannels);
@@ -819,27 +915,71 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
 
 
     // Chat Actions
-    const sendMessage = (channelId: string, content: string) => {
+    const sendMessage = (channelId: string, content: string, metadata?: { relatedTaskId?: string; relatedProjectId?: string; type?: Message['type'] }) => {
+        const messageId = `m-${Date.now()}`;
+        const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+        // Add message to channel
         setChannels(prev => prev.map(ch => {
             if (ch.id === channelId) {
                 return {
                     ...ch,
                     messages: [...ch.messages, {
-                        id: `m-${Date.now()}`,
+                        id: messageId,
                         senderId: 'Me',
                         content,
-                        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                        reactions: {}
-                    }]
+                        timestamp,
+                        reactions: {},
+                        read: true, // own messages are read
+                        ...metadata
+                    }],
+                    unreadCount: 0
                 };
             }
             return ch;
         }));
+
+        // Create notification if it's a mention or important message
+        if (metadata?.type === 'mention' || metadata?.type === 'assignment') {
+            setNotifications(prev => [{
+                id: `notif-${Date.now()}`,
+                title: metadata.type === 'mention' ? 'New mention' : 'New assignment',
+                message: content.length > 50 ? content.substring(0, 50) + '...' : content,
+                type: metadata.type as 'mention' | 'assignment',
+                read: false,
+                timestamp,
+                relatedMessageId: messageId,
+                channelId,
+                relatedTaskId: metadata.relatedTaskId,
+                relatedProjectId: metadata.relatedProjectId,
+                actionUrl: `/chat?channel=${channelId}&message=${messageId}`
+            }, ...prev]);
+        }
+    };
+
+    const markMessageAsRead = (channelId: string, messageId: string) => {
+        // Mark message as read
+        setChannels(prev => prev.map(ch => {
+            if (ch.id === channelId) {
+                return {
+                    ...ch,
+                    messages: ch.messages.map(m => m.id === messageId ? { ...m, read: true } : m),
+                    unreadCount: Math.max(0, (ch.unreadCount || 0) - 1)
+                };
+            }
+            return ch;
+        }));
+
+        // Mark related notification as read
+        setNotifications(prev => prev.map(n =>
+            n.relatedMessageId === messageId ? { ...n, read: true } : n
+        ));
     };
 
     // Calendar Actions
-    const addEvent = (event: Omit<CalendarEvent, 'id'>) => {
-        setEvents(prev => [...prev, { ...event, id: `e-${Date.now()}` }]);
+    const addEvent = (eventData: Omit<CalendarEvent, 'id'>) => {
+        const newEvent: CalendarEvent = { ...eventData, id: `e-${Date.now()}` };
+        setEvents(prev => [...prev, newEvent]);
     };
 
     const updateEvent = (id: string, updates: Partial<CalendarEvent>) => {
@@ -853,6 +993,24 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
     // Inbox Actions
     const markAsRead = (id: string) => {
         setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
+
+        // If notification has a related message, mark that as read too
+        const notif = notifications.find(n => n.id === id);
+        if (notif?.relatedMessageId && notif.channelId) {
+            setChannels(prev => prev.map(ch => {
+                if (ch.id === notif.channelId) {
+                    return {
+                        ...ch,
+                        messages: ch.messages.map(m => m.id === notif.relatedMessageId ? { ...m, read: true } : m)
+                    };
+                }
+                return ch;
+            }));
+        }
+    };
+
+    const markAllAsRead = () => {
+        setNotifications(prev => prev.map(n => ({ ...n, read: true })));
     };
 
     // Document Actions
@@ -1035,6 +1193,10 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
 
     return (
         <DataContext.Provider value={{
+            projects,
+            activeProjectId,
+            createProject,
+            switchProject,
             data,
             activePage,
             setActivePage,
@@ -1056,6 +1218,7 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
             activeChannelId,
             setActiveChannelId,
             addMessage: sendMessage,
+            markMessageAsRead,
 
             // Calendar
             events,
@@ -1064,6 +1227,7 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
             deleteEvent,
             notifications,
             markAsRead,
+            markAllAsRead,
             documents,
             folders,
             activeDocId,

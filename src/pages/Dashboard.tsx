@@ -1,34 +1,71 @@
 import { useState } from 'react';
 import { Users, Briefcase, FileText, Target, BarChart3, List as ListIcon, Calendar as CalendarIcon } from 'lucide-react';
-import { StatsCard } from '../components/dashboard/StatsCard';
-import { TimelineView } from '../components/dashboard/TimelineView';
-import { SpreadsheetView } from '../components/dashboard/SpreadsheetView';
-import { PerformanceChart } from '../components/dashboard/PerformanceChart';
-import { WorkloadDistribution } from '../components/dashboard/WorkloadDistribution';
-import { ActivityFeed } from '../components/dashboard/ActivityFeed';
-import { FocusWidget } from '../components/dashboard/FocusWidget';
-import { ProjectHealth } from '../components/dashboard/ProjectHealth';
-import { MilestoneTracker } from '../components/dashboard/MilestoneTracker';
+import {
+    StatsCard,
+    TimelineView,
+    SpreadsheetView,
+    PerformanceChart,
+    WorkloadDistribution,
+    ActivityFeed,
+    FocusWidget,
+    ProjectHealth,
+    MilestoneTracker,
+    StatsDetailModal
+} from '../components/dashboard';
 import { useData } from '../context/DataContext';
 import clsx from 'clsx';
 
 type ViewMode = 'timeline' | 'spreadsheet' | 'analytics';
 
 export const Dashboard = () => {
-    const { data } = useData();
+    const { data, projects } = useData();
     const [viewMode, setViewMode] = useState<ViewMode>('timeline');
+    const [selectedStat, setSelectedStat] = useState<'employees' | 'projects' | 'tasks' | 'completion' | null>(null);
 
     // Calculate stats
     const allTasks = Object.values(data.tasks);
     const completedTasks = allTasks.filter(t => t.status === 'Done' || t.completed);
-    const activeTasks = allTasks.filter(t => !t.completed && !t.archived);
+    // const activeTasks = allTasks.filter(t => !t.completed && !t.archived); // Unused
     const completionRate = allTasks.length > 0 ? ((completedTasks.length / allTasks.length) * 100).toFixed(1) : '0';
 
     const stats = [
-        { title: 'Active Employees', value: '12', icon: <Users className="w-6 h-6" />, color: 'primary' as const },
-        { title: 'Active Projects', value: Object.keys(data.columns).length, icon: <Briefcase className="w-6 h-6" />, color: 'primary' as const },
-        { title: 'Total Tasks', value: allTasks.length, icon: <FileText className="w-6 h-6" />, color: 'primary' as const },
-        { title: 'Completion Rate', value: `${completionRate}%`, icon: <Target className="w-6 h-6" />, color: 'primary' as const },
+        {
+            title: 'Active Employees',
+            value: '12',
+            icon: <Users className="w-6 h-6" />,
+            color: 'black' as const,
+            onClick: () => setSelectedStat('employees')
+        },
+        {
+            title: 'Active Projects',
+            value: projects.length,
+            icon: <Briefcase className="w-6 h-6" />,
+            color: 'black' as const,
+            onClick: () => setSelectedStat('projects')
+        },
+        {
+            title: 'Total Tasks',
+            value: allTasks.length,
+            icon: <FileText className="w-6 h-6" />,
+            color: 'black' as const,
+            onClick: () => setSelectedStat('tasks')
+        },
+        {
+            title: 'Completion Rate',
+            value: `${completionRate}%`,
+            icon: <Target className="w-6 h-6" />,
+            color: 'black' as const,
+            onClick: () => setSelectedStat('completion')
+        },
+    ];
+
+    // Mock team members for now until we have real data in context
+    const mockTeamMembers = [
+        { id: '1', name: 'Sarah Johnson', status: 'online' },
+        { id: '2', name: 'Mike Chen', status: 'busy' },
+        { id: '3', name: 'Emma Davis', status: 'offline' },
+        { id: '4', name: 'James Wilson', status: 'online' },
+        { id: '5', name: 'Lisa Anderson', status: 'online' },
     ];
 
     return (
@@ -77,7 +114,7 @@ export const Dashboard = () => {
                 </div>
 
                 {/* Stats Cards */}
-                <div className="grid grid-cols-4 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                     {stats.map((stat, i) => (
                         <StatsCard key={i} {...stat} />
                     ))}
@@ -93,14 +130,14 @@ export const Dashboard = () => {
                         <div className="grid grid-cols-12 gap-6 max-w-[1600px] mx-auto">
                             {/* Left Column - Charts & Analytics */}
                             <div className="col-span-8 space-y-6">
-                                <ProjectHealth />
-                                <PerformanceChart />
-                                <WorkloadDistribution />
+                                <ProjectHealth projects={projects} />
+                                <PerformanceChart tasks={allTasks} />
+                                <WorkloadDistribution tasks={allTasks} />
                             </div>
 
                             {/* Right Column - Activity & Focus */}
                             <div className="col-span-4 space-y-6">
-                                <FocusWidget />
+                                <FocusWidget tasks={allTasks} />
                                 <MilestoneTracker />
                                 <ActivityFeed />
                             </div>
@@ -108,6 +145,18 @@ export const Dashboard = () => {
                     </div>
                 )}
             </div>
+
+            {/* Drill-down Modal */}
+            <StatsDetailModal
+                isOpen={!!selectedStat}
+                onClose={() => setSelectedStat(null)}
+                type={selectedStat}
+                data={{
+                    projects,
+                    tasks: allTasks,
+                    teamMembers: mockTeamMembers
+                }}
+            />
         </div>
     );
 };

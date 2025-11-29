@@ -1,5 +1,6 @@
-import { ChevronDown, Grid3x3, List, Table, Rows, Zap } from 'lucide-react';
+import { ChevronDown, Grid3x3, List, Table, Rows, Zap, Filter } from 'lucide-react';
 import { Dropdown, DropdownItem } from '../ui/Dropdown';
+import { Badge } from '../ui/Badge';
 import clsx from 'clsx';
 
 interface BoardToolbarProps {
@@ -9,6 +10,8 @@ interface BoardToolbarProps {
     onGroupByChange: (groupBy: 'none' | 'status' | 'assignee' | 'priority') => void;
     swimlaneGroupBy?: 'none' | 'assignee' | 'priority' | 'label';
     onSwimlaneGroupByChange?: (groupBy: 'none' | 'assignee' | 'priority' | 'label') => void;
+    onFilterClick?: () => void;
+    activeFilterCount?: number;
 }
 
 export const BoardToolbar = ({
@@ -17,7 +20,9 @@ export const BoardToolbar = ({
     groupBy,
     onGroupByChange,
     swimlaneGroupBy = 'none',
-    onSwimlaneGroupByChange
+    onSwimlaneGroupByChange,
+    onFilterClick,
+    activeFilterCount = 0
 }: BoardToolbarProps) => {
     const groupByLabels = {
         none: 'No Grouping',
@@ -40,7 +45,7 @@ export const BoardToolbar = ({
                 {currentView === 'board' && onSwimlaneGroupByChange && (
                     <Dropdown
                         trigger={
-                            <button className="flex items-center gap-2 px-3 py-2 text-sm bg-white hover:bg-gray-50 border border-gray-200 rounded-xl transition-all text-gray-700 font-medium">
+                            <button className="flex items-center gap-2 px-4 py-2.5 text-sm bg-white hover:bg-gray-50 border border-gray-200 rounded-xl transition-all shadow-sm hover:shadow-md text-gray-700 font-semibold">
                                 <Rows className="w-4 h-4" />
                                 <span>{swimlaneLabels[swimlaneGroupBy]}</span>
                                 <ChevronDown className="w-4 h-4" />
@@ -67,7 +72,7 @@ export const BoardToolbar = ({
                 {currentView !== 'board' && (
                     <Dropdown
                         trigger={
-                            <button className="flex items-center gap-2 px-3 py-2 text-sm bg-white hover:bg-gray-50 border border-gray-200 rounded-xl transition-all text-gray-700 font-medium">
+                            <button className="flex items-center gap-2 px-4 py-2.5 text-sm bg-white hover:bg-gray-50 border border-gray-200 rounded-xl transition-all shadow-sm hover:shadow-md text-gray-700 font-semibold">
                                 <span>{groupByLabels[groupBy]}</span>
                                 <ChevronDown className="w-4 h-4" />
                             </button>
@@ -88,6 +93,22 @@ export const BoardToolbar = ({
                         </DropdownItem>
                     </Dropdown>
                 )}
+
+                {/* Add Filter Button */}
+                {onFilterClick && (
+                    <button
+                        onClick={onFilterClick}
+                        className="flex items-center gap-2 px-4 py-2.5 text-sm bg-white hover:bg-gray-50 border border-gray-200 rounded-xl transition-all shadow-sm hover:shadow-md text-gray-700 font-semibold relative"
+                    >
+                        <Filter className="w-4 h-4" />
+                        <span>Add Filter</span>
+                        {activeFilterCount > 0 && (
+                            <Badge size="sm" variant="default" className="ml-1">
+                                {activeFilterCount}
+                            </Badge>
+                        )}
+                    </button>
+                )}
             </div>
 
             {/* View Switcher */}
@@ -97,7 +118,7 @@ export const BoardToolbar = ({
                     className={clsx(
                         'flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all',
                         currentView === 'board'
-                            ? 'bg-primary text-white shadow-sm'
+                            ? 'bg-primary text-white shadow-soft'
                             : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
                     )}
                 >
@@ -109,7 +130,7 @@ export const BoardToolbar = ({
                     className={clsx(
                         'flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all',
                         currentView === 'list'
-                            ? 'bg-primary text-white shadow-sm'
+                            ? 'bg-primary text-white shadow-soft'
                             : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
                     )}
                 >
@@ -121,7 +142,7 @@ export const BoardToolbar = ({
                     className={clsx(
                         'flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all',
                         currentView === 'table'
-                            ? 'bg-primary text-white shadow-sm'
+                            ? 'bg-primary text-white shadow-soft'
                             : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
                     )}
                 >
@@ -133,7 +154,7 @@ export const BoardToolbar = ({
                     className={clsx(
                         'flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all',
                         currentView === 'sprint'
-                            ? 'bg-primary text-white shadow-sm'
+                            ? 'bg-primary text-white shadow-soft'
                             : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
                     )}
                 >
@@ -144,3 +165,4 @@ export const BoardToolbar = ({
         </div>
     );
 };
+
